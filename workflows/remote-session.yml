@@ -77,12 +77,13 @@ jobs:
           DO_COMMIT="${4:-true}"
           DO_PUSH="${5:-false}"
 
-          # Navigate to project
+          # Navigate to project (Synology uses /volume1/homes/user structure)
+          PROJECTS_DIR="${PROJECTS_DIR:-/volume1/projects}"
           if [ -n "$PROJECT" ]; then
-            cd ~/projects/"$PROJECT" || { echo "Project not found: $PROJECT"; exit 1; }
+            cd "$PROJECTS_DIR/$PROJECT" || { echo "Project not found: $PROJECT"; exit 1; }
             echo "Working in: $(pwd)"
           else
-            cd ~/projects
+            cd "$PROJECTS_DIR"
             echo "Working in: $(pwd)"
           fi
 
@@ -112,6 +113,8 @@ jobs:
           echo "=========================================="
           echo ""
 
+          # Synology: Add Node.js to PATH if installed via Entware or manually
+          export PATH="/opt/bin:/opt/sbin:/volume1/@appstore/node/bin:$PATH"
           export ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
           claude --yes --print "$TASK"
 

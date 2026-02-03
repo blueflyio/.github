@@ -85,8 +85,8 @@ jobs:
             fi
           fi
 
-          # Add Claude Code command
-          REMOTE_CMD="$REMOTE_CMD && ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' claude --yes --print '$TASK'"
+          # Add Claude Code command (with Synology PATH setup)
+          REMOTE_CMD="$REMOTE_CMD && export PATH='/opt/bin:/opt/sbin:/volume1/@appstore/node/bin:\$PATH' && ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' claude --yes --print '$TASK'"
 
           echo "Running task: $TASK"
           echo "---"
