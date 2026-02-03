@@ -1,0 +1,167 @@
+name: Interactive Remote Session
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'What should Claude Code do?'
+        required: true
+        type: string
+      project:
+        description: 'Project directory name (in ~/projects)'
+        required: false
+        type: string
+        default: ''
+      branch:
+        description: 'Git branch to work on (creates if not exists)'
+        required: false
+        type: string
+        default: ''
+      commit_changes:
+        description: 'Commit changes when done?'
+        required: false
+        type: boolean
+        default: true
+      push_changes:
+        description: 'Push changes when done?'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/niles_key
+          chmod 600 ~/.ssh/niles_key
+          cat >> ~/.ssh/config << EOF
+          Host niles
+            HostName ${{ secrets.NILES_HOSTNAME }}
+            User ${{ secrets.NILES_USER }}
+            IdentityFile ~/.ssh/niles_key
+            StrictHostKeyChecking accept-new
+          EOF
+
+      - name: Verify Connection
+        run: |
+          echo "Testing Tailscale connectivity..."
+          tailscale status
+          echo ""
+          echo "Testing SSH to Niles..."
+          ssh niles "echo 'Connected to Niles!' && uname -a && pwd"
+
+      - name: Run Claude Code Session
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          # Prepare the session script
+          cat > /tmp/session.sh << 'SCRIPT'
+          #!/bin/bash
+          set -e
+
+          PROJECT="${1:-}"
+          BRANCH="${2:-}"
+          TASK="${3}"
+          DO_COMMIT="${4:-true}"
+          DO_PUSH="${5:-false}"
+
+          # Navigate to project
+          if [ -n "$PROJECT" ]; then
+            cd ~/projects/"$PROJECT" || { echo "Project not found: $PROJECT"; exit 1; }
+            echo "Working in: $(pwd)"
+          else
+            cd ~/projects
+            echo "Working in: $(pwd)"
+          fi
+
+          # Handle git branch
+          if [ -n "$BRANCH" ] && [ -d .git ]; then
+            git fetch --all 2>/dev/null || true
+            if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
+              git checkout "$BRANCH"
+            else
+              git checkout -b "$BRANCH"
+            fi
+            echo "On branch: $(git branch --show-current)"
+          fi
+
+          # Show current state
+          if [ -d .git ]; then
+            echo ""
+            echo "Git status:"
+            git status --short
+            echo ""
+          fi
+
+          # Run Claude Code
+          echo "=========================================="
+          echo "Starting Claude Code with task:"
+          echo "$TASK"
+          echo "=========================================="
+          echo ""
+
+          export ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
+          claude --yes --print "$TASK"
+
+          # Handle commits
+          if [ -d .git ] && [ "$DO_COMMIT" = "true" ]; then
+            if [ -n "$(git status --porcelain)" ]; then
+              echo ""
+              echo "Committing changes..."
+              git add -A
+              git commit -m "Claude Code: $TASK" || true
+            fi
+          fi
+
+          # Handle push
+          if [ -d .git ] && [ "$DO_PUSH" = "true" ]; then
+            echo ""
+            echo "Pushing changes..."
+            git push -u origin "$(git branch --show-current)" || echo "Push failed - may need to set upstream"
+          fi
+
+          echo ""
+          echo "Session complete!"
+          SCRIPT
+
+          chmod +x /tmp/session.sh
+
+          # Copy script to Niles and run
+          scp /tmp/session.sh niles:/tmp/session.sh
+
+          ssh niles "ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' bash /tmp/session.sh \
+            '${{ inputs.project }}' \
+            '${{ inputs.branch }}' \
+            '${{ inputs.task }}' \
+            '${{ inputs.commit_changes }}' \
+            '${{ inputs.push_changes }}'"
+
+      - name: Generate Summary
+        if: always()
+        run: |
+          cat >> $GITHUB_STEP_SUMMARY << EOF
+          ## Claude Code Remote Session
+
+          | Setting | Value |
+          |---------|-------|
+          | Task | ${{ inputs.task }} |
+          | Project | ${{ inputs.project || '(default)' }} |
+          | Branch | ${{ inputs.branch || '(current)' }} |
+          | Auto-commit | ${{ inputs.commit_changes }} |
+          | Auto-push | ${{ inputs.push_changes }} |
+
+          ---
+          *Ran on Niles via Tailscale*
+          EOF
