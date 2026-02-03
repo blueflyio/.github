@@ -113,7 +113,7 @@ mkdir -p /volume1/projects
 | `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client ID | `k1234...` |
 | `TS_OAUTH_SECRET` | Tailscale OAuth secret | `tskey-client-...` |
 | `SSH_PRIVATE_KEY` | Private SSH key for Synology | `-----BEGIN OPENSSH...` |
-| `NILES_HOSTNAME` | Tailscale hostname of your NAS | `synology-nas` |
+| `NILES_HOSTNAME` | Tailscale hostname of your NAS | `blueflynas` or `blueflynas.tailcf98b3.ts.net` |
 | `NILES_USER` | DSM username | `admin` |
 | `ANTHROPIC_API_KEY` | Anthropic API key | `sk-ant-...` |
 
@@ -160,7 +160,7 @@ Interactive sessions with git integration:
 - Check that your Synology is online and connected to Tailscale
 - Verify SSH is enabled: DSM → Control Panel → Terminal & SNMP
 - Verify the hostname in secrets matches `tailscale status` output
-- Try using the full MagicDNS name: `synology.your-tailnet.ts.net`
+- Try using the full MagicDNS name: `blueflynas.tailcf98b3.ts.net`
 
 **"Permission denied (publickey)"**
 - On Synology, authorized_keys location: `/var/services/homes/USERNAME/.ssh/authorized_keys`
