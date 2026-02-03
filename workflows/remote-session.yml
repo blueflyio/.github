@@ -1,19 +1,19 @@
-name: Interactive Remote Session
+name: Code on NAS
 
 on:
   workflow_dispatch:
     inputs:
       task:
-        description: 'What should Claude Code do?'
+        description: 'What should Claude do?'
         required: true
         type: string
       project:
-        description: 'Project directory name (in ~/projects)'
+        description: 'Project folder (default: master-company)'
         required: false
         type: string
-        default: ''
+        default: 'master-company'
       branch:
-        description: 'Git branch to work on (creates if not exists)'
+        description: 'Git branch (creates if needed)'
         required: false
         type: string
         default: ''
@@ -44,13 +44,13 @@ jobs:
       - name: Setup SSH
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/niles_key
-          chmod 600 ~/.ssh/niles_key
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/nas_key
+          chmod 600 ~/.ssh/nas_key
           cat >> ~/.ssh/config << EOF
-          Host niles
-            HostName ${{ secrets.NILES_HOSTNAME }}
-            User ${{ secrets.NILES_USER }}
-            IdentityFile ~/.ssh/niles_key
+          Host blueflynas
+            HostName ${{ secrets.NAS_HOSTNAME }}
+            User ${{ secrets.NAS_USER }}
+            IdentityFile ~/.ssh/nas_key
             StrictHostKeyChecking accept-new
           EOF
 
@@ -59,33 +59,31 @@ jobs:
           echo "Testing Tailscale connectivity..."
           tailscale status
           echo ""
-          echo "Testing SSH to Niles..."
-          ssh niles "echo 'Connected to Niles!' && uname -a && pwd"
+          echo "Connecting to blueflynas..."
+          ssh blueflynas "echo 'Connected!' && uname -a && pwd"
 
-      - name: Run Claude Code Session
+      - name: Run Claude Code
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          # Prepare the session script
           cat > /tmp/session.sh << 'SCRIPT'
           #!/bin/bash
           set -e
 
-          PROJECT="${1:-}"
+          PROJECT="${1:-master-company}"
           BRANCH="${2:-}"
           TASK="${3}"
           DO_COMMIT="${4:-true}"
           DO_PUSH="${5:-false}"
 
-          # Navigate to project (Synology uses /volume1/homes/user structure)
-          PROJECTS_DIR="${PROJECTS_DIR:-/volume1/projects}"
+          # Navigate to project on Synology NAS
+          PROJECTS_DIR="/volume1/projects"
           if [ -n "$PROJECT" ]; then
             cd "$PROJECTS_DIR/$PROJECT" || { echo "Project not found: $PROJECT"; exit 1; }
-            echo "Working in: $(pwd)"
           else
             cd "$PROJECTS_DIR"
-            echo "Working in: $(pwd)"
           fi
+          echo "Working in: $(pwd)"
 
           # Handle git branch
           if [ -n "$BRANCH" ] && [ -d .git ]; then
@@ -108,12 +106,11 @@ jobs:
 
           # Run Claude Code
           echo "=========================================="
-          echo "Starting Claude Code with task:"
-          echo "$TASK"
+          echo "Task: $TASK"
           echo "=========================================="
           echo ""
 
-          # Synology: Add Node.js to PATH if installed via Entware or manually
+          # Synology PATH setup for Node.js
           export PATH="/opt/bin:/opt/sbin:/volume1/@appstore/node/bin:$PATH"
           export ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
           claude --yes --print "$TASK"
@@ -124,7 +121,7 @@ jobs:
               echo ""
               echo "Committing changes..."
               git add -A
-              git commit -m "Claude Code: $TASK" || true
+              git commit -m "Claude: $TASK" || true
             fi
           fi
 
@@ -132,39 +129,36 @@ jobs:
           if [ -d .git ] && [ "$DO_PUSH" = "true" ]; then
             echo ""
             echo "Pushing changes..."
-            git push -u origin "$(git branch --show-current)" || echo "Push failed - may need to set upstream"
+            git push -u origin "$(git branch --show-current)" || echo "Push failed"
           fi
 
           echo ""
-          echo "Session complete!"
+          echo "Done!"
           SCRIPT
 
           chmod +x /tmp/session.sh
+          scp /tmp/session.sh blueflynas:/tmp/session.sh
 
-          # Copy script to Niles and run
-          scp /tmp/session.sh niles:/tmp/session.sh
-
-          ssh niles "ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' bash /tmp/session.sh \
+          ssh blueflynas "ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' bash /tmp/session.sh \
             '${{ inputs.project }}' \
             '${{ inputs.branch }}' \
             '${{ inputs.task }}' \
             '${{ inputs.commit_changes }}' \
             '${{ inputs.push_changes }}'"
 
-      - name: Generate Summary
+      - name: Summary
         if: always()
         run: |
           cat >> $GITHUB_STEP_SUMMARY << EOF
-          ## Claude Code Remote Session
+          ## Claude Code Session
 
-          | Setting | Value |
-          |---------|-------|
-          | Task | ${{ inputs.task }} |
-          | Project | ${{ inputs.project || '(default)' }} |
-          | Branch | ${{ inputs.branch || '(current)' }} |
-          | Auto-commit | ${{ inputs.commit_changes }} |
-          | Auto-push | ${{ inputs.push_changes }} |
+          | | |
+          |---|---|
+          | **Task** | ${{ inputs.task }} |
+          | **Project** | ${{ inputs.project || 'master-company' }} |
+          | **Branch** | ${{ inputs.branch || '(current)' }} |
+          | **Commit** | ${{ inputs.commit_changes }} |
+          | **Push** | ${{ inputs.push_changes }} |
 
-          ---
-          *Ran on Niles via Tailscale*
+          *blueflynas via Tailscale*
           EOF

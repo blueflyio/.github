@@ -1,30 +1,25 @@
-name: Remote Claude Code via Tailscale
+name: Quick Task on NAS
 
 on:
   workflow_dispatch:
     inputs:
       task:
-        description: 'Task for Claude Code to perform'
+        description: 'Task for Claude'
         required: true
         type: string
-      repo:
-        description: 'Repository to work in (owner/repo format, or path on Niles)'
+      directory:
+        description: 'Directory (default: /volume1/projects/master-company)'
         required: false
         type: string
-        default: ''
-      working_directory:
-        description: 'Working directory on Niles (absolute path)'
-        required: false
-        type: string
-        default: '~/projects'
+        default: '/volume1/projects/master-company'
       timeout_minutes:
-        description: 'Max runtime in minutes'
+        description: 'Max minutes'
         required: false
         type: number
         default: 30
 
 jobs:
-  remote-code:
+  run:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
 
@@ -35,71 +30,43 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          # Alternative: use authkey instead of OAuth
-          # authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
 
-      - name: Setup SSH Key
+      - name: Setup SSH
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          # Add Niles to known hosts (skip host key verification for Tailscale)
-          echo "${{ secrets.NILES_HOSTNAME }} $(ssh-keyscan -t ed25519 ${{ secrets.NILES_HOSTNAME }} 2>/dev/null | cut -d' ' -f2-)" >> ~/.ssh/known_hosts || true
-          # Fallback: disable strict host key checking for Tailscale network
           cat >> ~/.ssh/config << 'EOF'
           Host *
             StrictHostKeyChecking accept-new
-            UserKnownHostsFile ~/.ssh/known_hosts
           EOF
 
-      - name: Wait for Tailscale connection
+      - name: Wait for Tailscale
         run: |
-          echo "Waiting for Tailscale to establish connection..."
-          sleep 5
+          sleep 3
           tailscale status
-          echo "Testing connectivity to Niles..."
-          tailscale ping ${{ secrets.NILES_HOSTNAME }} --c 3 || echo "Ping may fail but SSH might still work"
+          tailscale ping ${{ secrets.NAS_HOSTNAME }} --c 2 || true
 
-      - name: Run Claude Code on Niles
+      - name: Run Claude Code
         env:
-          NILES_HOST: ${{ secrets.NILES_HOSTNAME }}
-          NILES_USER: ${{ secrets.NILES_USER }}
+          NAS_HOST: ${{ secrets.NAS_HOSTNAME }}
+          NAS_USER: ${{ secrets.NAS_USER }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TASK: ${{ inputs.task }}
-          REPO: ${{ inputs.repo }}
-          WORKDIR: ${{ inputs.working_directory }}
+          WORKDIR: ${{ inputs.directory }}
         run: |
-          echo "Connecting to Niles at $NILES_HOST as $NILES_USER..."
-
-          # Build the command to run on Niles
-          REMOTE_CMD="cd $WORKDIR"
-
-          # If a repo is specified, clone it or cd into it
-          if [ -n "$REPO" ]; then
-            if [[ "$REPO" == */* ]] && [[ "$REPO" != /* ]]; then
-              # Looks like owner/repo format - clone from GitHub
-              REMOTE_CMD="$REMOTE_CMD && (git clone https://github.com/$REPO 2>/dev/null || cd \$(basename $REPO .git))"
-            else
-              # Absolute or relative path
-              REMOTE_CMD="cd $REPO"
-            fi
-          fi
-
-          # Add Claude Code command (with Synology PATH setup)
-          REMOTE_CMD="$REMOTE_CMD && export PATH='/opt/bin:/opt/sbin:/volume1/@appstore/node/bin:\$PATH' && ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' claude --yes --print '$TASK'"
-
-          echo "Running task: $TASK"
+          echo "Connecting to blueflynas as $NAS_USER..."
+          echo "Task: $TASK"
           echo "---"
 
-          ssh -o ConnectTimeout=30 "$NILES_USER@$NILES_HOST" "$REMOTE_CMD"
+          ssh -o ConnectTimeout=30 "$NAS_USER@$NAS_HOST" "\
+            cd '$WORKDIR' && \
+            export PATH='/opt/bin:/opt/sbin:/volume1/@appstore/node/bin:\$PATH' && \
+            ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY' claude --yes --print '$TASK'"
 
       - name: Summary
         if: always()
         run: |
-          echo "## Remote Claude Code Session Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Quick Task Complete" >> $GITHUB_STEP_SUMMARY
           echo "**Task:** ${{ inputs.task }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Working Directory:** ${{ inputs.working_directory }}" >> $GITHUB_STEP_SUMMARY
-          if [ -n "${{ inputs.repo }}" ]; then
-            echo "**Repository:** ${{ inputs.repo }}" >> $GITHUB_STEP_SUMMARY
-          fi
+          echo "**Directory:** ${{ inputs.directory }}" >> $GITHUB_STEP_SUMMARY
