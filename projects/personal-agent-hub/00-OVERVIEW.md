@@ -61,3 +61,4 @@ Think of it as **"Heroku meets an App Store, but for personal AI agents"** -- yo
 | [03-AGENT-MARKETPLACE.md](./03-AGENT-MARKETPLACE.md) | Agent hub, marketplace, and canned flows |
 | [04-PROTOCOLS-AND-INTEGRATIONS.md](./04-PROTOCOLS-AND-INTEGRATIONS.md) | Protocol and integration research |
 | [05-PHASES-AND-ROADMAP.md](./05-PHASES-AND-ROADMAP.md) | Phased build plan and roadmap |
+| [06-CANONICAL-DATA-HUB.md](./06-CANONICAL-DATA-HUB.md) | Single source of truth architecture -- AI crawling, data sovereignty, identity, POSSE |
